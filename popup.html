@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Forger</title>
+    <link rel="stylesheet" href="src/popup.css">
+  </head>
+  <body>
+    <main class="shell">
+      <section class="hero" aria-label="Forger Chrome Extension">
+        <img class="mark" src="assets/icon-48.png" alt="">
+        <h1>Forger</h1>
+      </section>
+
+      <section class="panel" aria-live="polite">
+        <div class="row">
+          <div id="statusPill" class="status-pill status-idle">
+            <span class="status-dot"></span>
+            <span id="statusLabel">Checking</span>
+          </div>
+          <button id="refreshButton" class="icon-button" type="button" title="Reconnect" aria-label="Reconnect">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+              <path d="M3 3v5h5"/>
+              <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
+              <path d="M16 16h5v5"/>
+            </svg>
+          </button>
+        </div>
+
+        <p class="copy">Control Chrome with Forger.</p>
+
+        <dl class="meta">
+          <div>
+            <dt>Version</dt>
+            <dd id="versionValue">-</dd>
+          </div>
+          <div>
+            <dt>Last event</dt>
+            <dd id="lastEventValue">-</dd>
+          </div>
+        </dl>
+      </section>
+    </main>
+    <script src="src/popup.js"></script>
+  </body>
+</html>

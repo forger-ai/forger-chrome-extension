@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "Forger Chrome Extension Dev",
+  "description": "Development bridge between Chrome and the local Forger native host.",
+  "version": "0.1.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAmMmwvMbL4/yIhTlfDfBU01QgIaL6sppwSM/h5amKlwDb61wQBhI6er90rVio4mvzn0t5OWFk7SUD+Z49ipaO8A+32C/0v/cExTAj50FSRtZyI/fGOjLc6z+Xs7Br9j8ZoSKTX3CN1yYmw5s34riHJRKDxizZh+dC2ttMlCGmW2J/xBpznjc/dBZJkAql2I8xz1iwuHyfxQsuPvnkv5CqEPBDAbLQ5txunnm36DAcSpd3cufuIwxdKs+toYO5LA0pUla29XtUYvkSzGmxY7vIyO/fhTC25jTWcNLy17f9rkgk0AyPOtlGlWQ4rZQb7JETKtFPdqWuU+sQllaAzlGpPwIDAQAB",
+  "permissions": [
+    "tabs",
+    "windows",
+    "scripting",
+    "storage",
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "action": {
+    "default_title": "Forger",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "assets/icon-16.png",
+      "32": "assets/icon-32.png",
+      "48": "assets/icon-48.png",
+      "128": "assets/icon-128.png"
+    }
+  },
+  "icons": {
+    "16": "assets/icon-16.png",
+    "32": "assets/icon-32.png",
+    "48": "assets/icon-48.png",
+    "128": "assets/icon-128.png"
+  },
+  "background": {
+    "service_worker": "src/background.js",
+    "type": "module"
+  }
+}
