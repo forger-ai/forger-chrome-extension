@@ -11,6 +11,7 @@ await rm(dist, { recursive: true, force: true });
 await mkdir(join(dist, "src"), { recursive: true });
 await mkdir(join(dist, "assets"), { recursive: true });
 await cp(join(root, "manifest.json"), join(dist, "manifest.json"));
+await cp(join(root, "_locales"), join(dist, "_locales"), { recursive: true });
 await cp(join(root, "popup.html"), join(dist, "popup.html"));
 await cp(join(root, "src", "background.js"), join(dist, "src", "background.js"));
 await cp(join(root, "src", "popup.css"), join(dist, "src", "popup.css"));
