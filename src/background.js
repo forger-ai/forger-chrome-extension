@@ -5,7 +5,9 @@ const HEARTBEAT_INTERVAL_MS = 25_000;
 const RECONNECT_DELAY_MS = 2_000;
 const TAB_LOAD_TIMEOUT_MS = 20_000;
 const MANAGED_TAB_BANNER_ID = "forger-managed-tab-banner";
-const MANAGED_TAB_BANNER_TEXT = "Esta pestaña está siendo manejada por un agente de Forger. Por favor no la cierres; si necesitas usar el navegador, abre otra pestaña o ventana.";
+const MANAGED_TAB_BANNER_HEIGHT_PX = 30;
+const MANAGED_TAB_BANNER_FALLBACK_TEXT = "This window is being controlled by Forger.";
+const MANAGED_TAB_BANNER_RETRY_DELAYS_MS = [250, 1_000, 2_500];
 
 let nativePort = null;
 let heartbeatTimer = null;
@@ -189,6 +191,8 @@ async function executeCommand(command) {
       return navigate(command.sessionId, payload);
     case "get_html":
       return getHtml(command.sessionId, payload);
+    case "wait_for_selector":
+      return waitForSelector(command.sessionId, payload);
     case "click":
       return runDomAction(command.sessionId, "click", payload);
     case "focus":
@@ -203,6 +207,8 @@ async function executeCommand(command) {
       return runDomAction(command.sessionId, "get_styles", payload);
     case "set_styles":
       return runDomAction(command.sessionId, "set_styles", payload);
+    case "close_window":
+      return closeWindow(command.sessionId);
     case "close_session":
       return closeSession(command.sessionId);
     default:
@@ -234,6 +240,7 @@ async function openDedicatedTab(sessionId, payload) {
 
   await waitForTabComplete(tab.id);
   await injectManagedTabBanner(tab.id);
+  queueManagedTabBannerReinjection(tab.id);
 
   return {
     sessionId: resolvedSessionId,
@@ -262,6 +269,7 @@ async function navigate(sessionId, payload) {
   await waitForTabComplete(tab.id);
   const updatedTab = await getTab(tab.id);
   await injectManagedTabBanner(updatedTab.id);
+  queueManagedTabBannerReinjection(updatedTab.id);
 
   return {
     sessionId: sessionId || null,
@@ -298,6 +306,27 @@ async function getHtml(sessionId, payload) {
   };
 }
 
+async function waitForSelector(sessionId, payload) {
+  const tab = sessionId ? await getSessionTab(sessionId) : await getActiveTab();
+  validateScriptableTab(tab);
+  await injectManagedTabBanner(tab.id);
+
+  const [result] = await chromeCall((callback) => chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    func: waitForDomSelector,
+    args: [payload]
+  }, callback));
+
+  return {
+    sessionId: sessionId || null,
+    windowId: tab.windowId,
+    tabId: tab.id,
+    url: tab.url || null,
+    title: tab.title || null,
+    ...(result?.result ?? {})
+  };
+}
+
 async function runDomAction(sessionId, action, payload) {
   const tab = sessionId ? await getSessionTab(sessionId) : await getActiveTab();
   validateScriptableTab(tab);
@@ -323,8 +352,16 @@ async function injectManagedTabBanner(tabId) {
   await chromeCall((callback) => chrome.scripting.executeScript({
     target: { tabId },
     func: ensureManagedTabBanner,
-    args: [MANAGED_TAB_BANNER_ID, MANAGED_TAB_BANNER_TEXT]
+    args: [MANAGED_TAB_BANNER_ID, getManagedTabBannerText()]
   }, callback));
+}
+
+function queueManagedTabBannerReinjection(tabId) {
+  for (const delayMs of MANAGED_TAB_BANNER_RETRY_DELAYS_MS) {
+    setTimeout(() => {
+      void injectBannerForManagedTab(tabId);
+    }, delayMs);
+  }
 }
 
 async function injectBannerForManagedTab(tabId, knownTab) {
@@ -339,7 +376,7 @@ async function injectBannerForManagedTab(tabId, knownTab) {
     await chromeCall((callback) => chrome.scripting.executeScript({
       target: { tabId },
       func: ensureManagedTabBanner,
-      args: [MANAGED_TAB_BANNER_ID, MANAGED_TAB_BANNER_TEXT]
+      args: [MANAGED_TAB_BANNER_ID, getManagedTabBannerText()]
     }, callback));
   } catch (_error) {
     // Some pages and transient tab states cannot be scripted. The next command/navigation retries.
@@ -369,6 +406,34 @@ async function closeSession(sessionId) {
   await persistSessions(sessions);
 
   return { sessionId, closed: true };
+}
+
+async function closeWindow(sessionId) {
+  if (!sessionId) {
+    throw new Error("close_window requires sessionId.");
+  }
+
+  const sessions = await loadSessions();
+  const session = sessions[sessionId];
+
+  if (!session) {
+    return { sessionId, closed: false };
+  }
+
+  try {
+    await chromeCall((callback) => chrome.windows.remove(session.windowId, callback));
+  } catch (_error) {
+    // The window may already be gone. Removing stale session state is still valid.
+  }
+
+  for (const [storedSessionId, storedSession] of Object.entries(sessions)) {
+    if (storedSession?.windowId === session.windowId) {
+      delete sessions[storedSessionId];
+    }
+  }
+  await persistSessions(sessions);
+
+  return { sessionId, windowId: session.windowId, closed: true };
 }
 
 async function getSessionTab(sessionId) {
@@ -556,9 +621,16 @@ function storageSet(area, value) {
 }
 
 function normalizeError(error) {
+  if (error && typeof error === "object") {
+    return {
+      code: typeof error.code === "string" ? error.code : "chrome_extension_action_failed",
+      message: typeof error.message === "string" ? error.message : String(error)
+    };
+  }
+
   if (error instanceof Error) {
     return {
-      code: "chrome_extension_action_failed",
+      code: typeof error.code === "string" ? error.code : "chrome_extension_action_failed",
       message: error.message
     };
   }
@@ -567,6 +639,140 @@ function normalizeError(error) {
     code: "chrome_extension_action_failed",
     message: String(error)
   };
+}
+
+function getManagedTabBannerText() {
+  return chrome.i18n?.getMessage?.("managedTabBannerText") || MANAGED_TAB_BANNER_FALLBACK_TEXT;
+}
+
+async function waitForDomSelector(payload) {
+  const selector = typeof payload?.selector === "string" ? payload.selector.trim() : "";
+  const state = typeof payload?.state === "string" && ["attached", "visible", "hidden", "detached"].includes(payload.state)
+    ? payload.state
+    : "visible";
+  const timeoutMs = Number.isFinite(payload?.timeoutMs)
+    ? Math.max(1, Math.min(60000, Math.floor(payload.timeoutMs)))
+    : 10000;
+
+  if (!selector) {
+    throw codedError("chrome_extension_wait_invalid_selector", "wait_for_selector requires payload.selector.");
+  }
+
+  const startedAt = Date.now();
+  const firstMatch = evaluateSelectorState(selector, state);
+  if (firstMatch.matched) {
+    return {
+      matched: true,
+      state,
+      selector,
+      elapsedMs: Date.now() - startedAt,
+      target: firstMatch.target
+    };
+  }
+
+  return await new Promise((resolve, reject) => {
+    let done = false;
+    let observer = null;
+    const timeout = setTimeout(() => finish(evaluateSelectorState(selector, state)), timeoutMs);
+    const interval = setInterval(check, 100);
+
+    function cleanup() {
+      clearTimeout(timeout);
+      clearInterval(interval);
+      observer?.disconnect();
+    }
+
+    function finish(result) {
+      if (done) {
+        return;
+      }
+      done = true;
+      cleanup();
+      if (result.matched) {
+        resolve({
+          matched: true,
+          state,
+          selector,
+          elapsedMs: Date.now() - startedAt,
+          target: result.target
+        });
+        return;
+      }
+      reject(codedError(
+        "chrome_extension_wait_timeout",
+        `Timed out waiting for selector "${selector}" to become ${state}.`
+      ));
+    }
+
+    function check() {
+      const result = evaluateSelectorState(selector, state);
+      if (result.matched) {
+        finish(result);
+      }
+    }
+
+    try {
+      observer = new MutationObserver(check);
+      observer.observe(document.documentElement, {
+        attributes: true,
+        childList: true,
+        subtree: true,
+        characterData: true
+      });
+    } catch (_error) {
+      // Interval polling still covers documents where observers cannot attach.
+    }
+    check();
+  });
+}
+
+function evaluateSelectorState(selector, state) {
+  const element = document.querySelector(selector);
+  if (state === "detached") {
+    return { matched: !element, target: null };
+  }
+  if (!element) {
+    return { matched: false, target: null };
+  }
+  const target = describeDomTarget({
+    element,
+    ...elementCenter(element)
+  });
+  if (state === "attached") {
+    return { matched: true, target };
+  }
+  const visible = isElementVisible(element);
+  if (state === "visible") {
+    return { matched: visible, target: { ...target, visible } };
+  }
+  if (state === "hidden") {
+    return { matched: !visible, target: { ...target, visible } };
+  }
+  return { matched: false, target };
+}
+
+function isElementVisible(element) {
+  const style = window.getComputedStyle(element);
+  const rect = element.getBoundingClientRect();
+  return style.display !== "none"
+    && style.visibility !== "hidden"
+    && style.visibility !== "collapse"
+    && rect.width > 0
+    && rect.height > 0;
+}
+
+function elementCenter(element) {
+  const rect = element.getBoundingClientRect();
+  return {
+    x: rect.left + rect.width / 2,
+    y: rect.top + rect.height / 2
+  };
+}
+
+function codedError(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
 }
 
 async function performDomAction(action, payload) {
@@ -800,7 +1006,7 @@ function waitForDomUpdate() {
 }
 
 function ensureManagedTabBanner(bannerId, message) {
-  if (!document.documentElement || !document.body) {
+  if (!document.documentElement) {
     return { inserted: false };
   }
 
@@ -810,6 +1016,8 @@ function ensureManagedTabBanner(bannerId, message) {
     if (existingText) {
       existingText.textContent = message;
     }
+    reserveManagedTabBannerSpace(bannerId);
+    installManagedTabBannerGuard(bannerId, existing);
     return { inserted: false, updated: true };
   }
 
@@ -821,7 +1029,7 @@ function ensureManagedTabBanner(bannerId, message) {
     left: "0",
     right: "0",
     width: "100%",
-    height: "30px",
+    height: `${MANAGED_TAB_BANNER_HEIGHT_PX}px`,
     boxSizing: "border-box",
     zIndex: "2147483647",
     pointerEvents: "none",
@@ -836,7 +1044,7 @@ function ensureManagedTabBanner(bannerId, message) {
   banner.setAttribute("style", [
     "all: initial",
     "box-sizing: border-box",
-    "height: 30px",
+    `height: ${MANAGED_TAB_BANNER_HEIGHT_PX}px`,
     "width: 100%",
     "padding: 6px 12px",
     "display: flex",
@@ -857,8 +1065,57 @@ function ensureManagedTabBanner(bannerId, message) {
     "text-overflow: ellipsis"
   ].join(";"));
   shadow.appendChild(banner);
-  document.body.appendChild(host);
+  document.documentElement.appendChild(host);
+  reserveManagedTabBannerSpace(bannerId);
+  installManagedTabBannerGuard(bannerId, host);
   return { inserted: true };
+}
+
+function installManagedTabBannerGuard(bannerId, host) {
+  const stateKey = "__forgerManagedTabBannerState";
+  const previousState = window[stateKey];
+  previousState?.observer?.disconnect?.();
+
+  const ensureAttached = () => {
+    if (!document.documentElement) {
+      return;
+    }
+    const current = document.getElementById(bannerId);
+    if (!current) {
+      document.documentElement.appendChild(host);
+      return;
+    }
+    if (current.parentElement !== document.documentElement) {
+      document.documentElement.appendChild(current);
+    }
+    reserveManagedTabBannerSpace(bannerId);
+  };
+
+  const observer = new MutationObserver(ensureAttached);
+  observer.observe(document.documentElement, { childList: true, subtree: true });
+  window[stateKey] = { observer };
+  ensureAttached();
+}
+
+function reserveManagedTabBannerSpace(bannerId) {
+  if (!document.body) {
+    return;
+  }
+
+  const stateKey = "__forgerManagedTabBannerBodyOffset";
+  const currentBody = document.body;
+  const state = window[stateKey];
+  if (!state || state.body !== currentBody) {
+    window[stateKey] = {
+      body: currentBody,
+      originalPaddingTop: currentBody.style.paddingTop || "",
+      originalScrollPaddingTop: document.documentElement.style.scrollPaddingTop || ""
+    };
+  }
+
+  const activeState = window[stateKey];
+  currentBody.style.paddingTop = `calc(${activeState.originalPaddingTop || "0px"} + ${MANAGED_TAB_BANNER_HEIGHT_PX}px)`;
+  document.documentElement.style.scrollPaddingTop = `calc(${activeState.originalScrollPaddingTop || "0px"} + ${MANAGED_TAB_BANNER_HEIGHT_PX}px)`;
 }
 
 function findFormSubmitter(form, payload) {
@@ -969,6 +1226,8 @@ function describeDomTarget(target) {
     id: target.element.id || null,
     className: typeof target.element.className === "string" ? target.element.className || null : null,
     text: target.element.textContent?.trim().slice(0, 200) || null,
+    visible: isElementVisible(target.element),
+    disabled: "disabled" in target.element ? target.element.disabled === true : false,
     rect: {
       x: rect.x,
       y: rect.y,

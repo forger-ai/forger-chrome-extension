@@ -24,6 +24,7 @@ assert(manifest.manifest_version === 3, "manifest_version must be 3.");
 assert(manifest.background?.service_worker === "src/background.js", "background service worker path is wrong.");
 assert(manifest.background?.type === "module", "background service worker must be a module.");
 assert(manifest.action?.default_popup === "popup.html", "action default popup is required.");
+assert(manifest.default_locale === "en", "default_locale must be en.");
 assert(typeof manifest.key === "string" && manifest.key.length > 0, "manifest key is required for a stable dev ID.");
 
 for (const permission of REQUIRED_PERMISSIONS) {
@@ -48,11 +49,14 @@ for (const expected of [
   "get_current_url",
   "navigate",
   "get_html",
+  "wait_for_selector",
   "input_text",
   "submit_form",
   "get_styles",
   "set_styles",
-  "Esta pestaña está siendo manejada por un agente de Forger",
+  "close_window",
+  "managedTabBannerText",
+  "chrome.i18n",
   "ensureManagedTabBanner",
   "execCommand",
   "Text input did not update the target element.",
@@ -64,6 +68,8 @@ for (const expected of [
 for (const expectedFile of [
   "assets/logo-dark.png",
   "assets/logo-light.png",
+  "_locales/en/messages.json",
+  "_locales/es/messages.json",
   "popup.html",
   "src/popup.css",
   "src/popup.js",

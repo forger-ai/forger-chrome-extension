@@ -1,0 +1,6 @@
+{
+  "managedTabBannerText": {
+    "message": "Esta ventana está siendo manejada por Forger.",
+    "description": "Banner pequeño que se muestra dentro de pestañas controladas por Forger."
+  }
+}

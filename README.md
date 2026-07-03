@@ -1,6 +1,6 @@
 # Forger Chrome Extension
 
-Development MVP Chrome MV3 extension for the Forger browser bridge.
+Chrome MV3 extension for the Forger browser bridge.
 
 ## Dev Identity
 
@@ -25,6 +25,16 @@ Then load the generated `dist/` directory in Chrome:
 4. Select this repository's `dist/` directory.
 
 Chrome native messaging also requires a local native host manifest for `com.forger.chrome_extension` that allows extension origin `chrome-extension://kidpoeebnnmcdiodakpdedmebbfhnaba/`.
+
+## Chrome Web Store Package
+
+```sh
+npm run package:webstore
+```
+
+This creates `forger-browser-bridge-0.1.0-webstore.zip`.
+
+The Web Store package removes the development-only `manifest.key` field and changes the extension channel to `production` in the packaged background script. Desktop must be configured with the Chrome Web Store extension ID through `FORGER_CHROME_EXTENSION_ID` so the native messaging allowlist accepts the published extension.
 
 ## Icons
 
@@ -89,6 +99,7 @@ Failures use:
 - `get_current_url`: returns the current URL for a session tab, or the active tab when `sessionId` is omitted.
 - `navigate`: navigates a session tab, or the active tab when `sessionId` is omitted. Requires `payload.url`.
 - `get_html`: returns `document.documentElement.outerHTML` for the target tab.
+- `wait_for_selector`: waits until a selector is attached, visible, hidden, or detached.
 - `click`: clicks an element found by `payload.selector` or `payload.x`/`payload.y`.
 - `focus`: focuses an element found by `payload.selector` or `payload.x`/`payload.y`.
 - `hover`: dispatches mouse hover events on an element found by `payload.selector` or `payload.x`/`payload.y`.
@@ -96,6 +107,7 @@ Failures use:
 - `submit_form`: submits the form found by `payload.selector`, or the closest parent form of the selected element. Optionally accepts `payload.submitSelector` for a specific submit button inside the form.
 - `get_styles`: returns selected computed and inline CSS styles for an element. Optionally accepts `payload.properties`.
 - `set_styles`: applies allowed inline CSS properties to an element and returns previous styles so the caller can restore them. Intended for temporary highlighting, not arbitrary page scripting.
+- `close_window`: closes the dedicated Chrome window associated with the session and removes stored mappings for that window.
 - `close_session`: closes the stored session tab and removes the session mapping.
 
 The extension only accepts `http://` and `https://` URLs. Chrome internal pages and Chrome Web Store URLs are rejected before navigation or script execution.

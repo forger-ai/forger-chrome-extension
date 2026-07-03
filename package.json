@@ -2,11 +2,12 @@
   "name": "forger-chrome-extension",
   "version": "0.1.0",
   "private": true,
-  "description": "Development MVP Chrome MV3 extension bridge for Forger.",
+  "description": "Chrome MV3 browser bridge for Forger.",
   "type": "module",
   "scripts": {
     "generate:icons": "node scripts/generate-icons.mjs",
     "build": "node scripts/build.mjs",
+    "package:webstore": "node scripts/package-webstore.mjs",
     "test": "node scripts/validate.mjs"
   },
   "engines": {
