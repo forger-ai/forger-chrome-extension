@@ -2,6 +2,7 @@
   "name": "forger-chrome-extension",
   "version": "0.1.0",
   "private": true,
+  "license": "GPL-3.0-only",
   "description": "Chrome MV3 browser bridge for Forger.",
   "type": "module",
   "scripts": {
